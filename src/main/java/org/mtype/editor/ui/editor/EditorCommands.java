@@ -36,6 +36,8 @@ final class EditorCommands {
     private final SemanticTokensController semanticTokens;
     /** Sends this tab's pending didChange now ({@link EditorTab#flushPendingDidChange()}). */
     private final Runnable flushDidChange;
+    /** Go to Definition / Implementation and Type Hierarchy (MYT-434, MYT-435). */
+    private final NavigationCommands navigation;
 
     private Menu quickFixMenu;
     /** The Ctrl+. popup at the caret; holds the same items the right-click submenu would. */
@@ -52,6 +54,7 @@ final class EditorCommands {
         this.compositor = compositor;
         this.semanticTokens = semanticTokens;
         this.flushDidChange = flushDidChange;
+        this.navigation = new NavigationCommands(codeArea, path, ctx, lspManaged, flushDidChange);
         quickFixPopup.getStyleClass().add("mt-code-context");
     }
 
@@ -87,20 +90,37 @@ final class EditorCommands {
         }, Platform::runLater);
     }
 
-    void goToDefinitionAtCaret() {
+    /**
+     * Organize Imports (MYT-442, Shift+Alt+O): the server's {@code source.organizeImports} edit for
+     * this document, applied like a format (dropped if the text changed while it was in flight).
+     */
+    void organizeImports() {
         if (!lspManaged) return;
         LspBridge lsp = ctx.getLspBridge();
-        if (lsp == null || !lsp.isReady()) return;
+        if (lsp == null || !lsp.isReady()) {
+            ctx.getStatusBar().setMessage("LSP not ready");
+            return;
+        }
         flushDidChange.run();
-        int[] lc = codeArea.displayToSourceLineChar(codeArea.getCaretPosition());
-        lsp.definition(path, lc[0], lc[1]).thenAcceptAsync(loc -> {
-            if (loc == null) {
-                ctx.getStatusBar().setMessage("No definition");
+        String requested = codeArea.getSourceText();
+        lsp.organizeImports(path).thenAcceptAsync(edits -> {
+            if (!requested.equals(codeArea.getSourceText())) {
+                ctx.getStatusBar().setMessage("Document changed; organize imports skipped");
                 return;
             }
-            Locations.openLocation(ctx, loc, "definition");
+            int applied = LspEdits.applyToCodeArea(codeArea, edits);
+            if (applied > 0) {
+                compositor.invalidateOverlays();
+                compositor.applyHighlightingNow();
+                semanticTokens.schedule();
+            }
+            ctx.getStatusBar().setMessage(applied > 0 ? "Organized imports" : "Imports already organized");
         }, Platform::runLater);
     }
+
+    void goToDefinitionAtCaret() { navigation.goToDefinitionAtCaret(); }
+    void goToImplementationAtCaret() { navigation.goToImplementationAtCaret(); }
+    void showTypeHierarchyAtCaret() { navigation.showTypeHierarchyAtCaret(); }
 
     void showCallHierarchyAtCaret() {
         if (!lspManaged) return;
@@ -265,10 +285,23 @@ final class EditorCommands {
         findRefs.setAccelerator(new KeyCodeCombination(KeyCode.F12, KeyCombination.SHIFT_DOWN));
         findRefs.setOnAction(_ -> findReferencesAtCaret());
 
+        MenuItem goToImpl = new MenuItem("Go to Implementation");
+        goToImpl.setAccelerator(new KeyCodeCombination(KeyCode.F12, KeyCombination.CONTROL_DOWN));
+        goToImpl.setOnAction(_ -> goToImplementationAtCaret());
+
+        MenuItem typeHier = new MenuItem("Show Type Hierarchy");
+        typeHier.setAccelerator(new KeyCodeCombination(KeyCode.H, KeyCombination.CONTROL_DOWN));
+        typeHier.setOnAction(_ -> showTypeHierarchyAtCaret());
+
         MenuItem format = new MenuItem("Format Document");
         format.setAccelerator(new KeyCodeCombination(KeyCode.F,
                 KeyCombination.SHIFT_DOWN, KeyCombination.ALT_DOWN));
         format.setOnAction(_ -> formatDocument());
+
+        MenuItem organize = new MenuItem("Organize Imports");
+        organize.setAccelerator(new KeyCodeCombination(KeyCode.O,
+                KeyCombination.SHIFT_DOWN, KeyCombination.ALT_DOWN));
+        organize.setOnAction(_ -> organizeImports());
 
         MenuItem cut = new MenuItem("Cut");
         cut.setAccelerator(new KeyCodeCombination(KeyCode.X, KeyCombination.SHORTCUT_DOWN));
@@ -291,9 +324,9 @@ final class EditorCommands {
         menu.getItems().addAll(
                 quickFix,
                 new SeparatorMenuItem(),
-                goToDef, rename, callHier, findRefs,
+                goToDef, goToImpl, findRefs, rename, callHier, typeHier,
                 new SeparatorMenuItem(),
-                format,
+                format, organize,
                 new SeparatorMenuItem(),
                 cut, copy, paste);
         return menu;

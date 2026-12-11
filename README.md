@@ -68,10 +68,14 @@ mvn -q -DskipTests compile
 | `Ctrl+Shift+O` | Open folder |
 | `Ctrl+,` | Open settings |
 | `Shift+Alt+F` | Format document |
-| `F12` | Go to definition |
+| `Shift+Alt+O` | Organize imports |
+| `F12` | Go to definition (a picker when there are several) |
+| `Ctrl+F12` | Go to implementation (a picker when there are several) |
 | `Shift+F12` | Find all references |
 | `F2` | Rename symbol |
 | `Ctrl+Alt+H` | Show call hierarchy |
+| `Ctrl+H` | Show type hierarchy |
+| `Ctrl+Shift+Space` | Signature help (`Up`/`Down` cycle overloads while it shows) |
 | `Ctrl+Shift+F` | Find in files |
 | `Ctrl+B` | Build |
 | `Ctrl+Alt+D` | Show dependencies for current file |

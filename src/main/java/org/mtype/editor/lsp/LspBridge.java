@@ -149,8 +149,11 @@ public class LspBridge {
         td.setCodeLens(new CodeLensCapabilities());
         td.setReferences(new ReferencesCapabilities());
         td.setInlayHint(new InlayHintCapabilities());
-        td.setSignatureHelp(new SignatureHelpCapabilities());
+        td.setSignatureHelp(signatureHelpCapabilities());
         td.setDocumentSymbol(new DocumentSymbolCapabilities());
+        td.setCodeAction(codeActionCapabilities());
+        td.setImplementation(new ImplementationCapabilities());
+        td.setTypeHierarchy(new TypeHierarchyCapabilities());
 
         SemanticTokensCapabilities stCaps = getSemanticTokensCapabilities();
         td.setSemanticTokens(stCaps);
@@ -228,6 +231,78 @@ public class LspBridge {
         // Every request carries a CompletionContext whose trigger kind says what caused it (MYT-424).
         completion.setContextSupport(true);
         return completion;
+    }
+
+    /**
+     * What the client supports in textDocument/signatureHelp (MYT-431): the request context (so the
+     * server sees retriggers and the overload the user picked), parameter labels as [start, end]
+     * offsets ({@code SignatureHelpPopup.paramRange}), and a per-signature active parameter.
+     */
+    static SignatureHelpCapabilities signatureHelpCapabilities() {
+        SignatureInformationCapabilities info = new SignatureInformationCapabilities(
+                List.of(MarkupKind.MARKDOWN, MarkupKind.PLAINTEXT));
+        info.setParameterInformation(new ParameterInformationCapabilities(true));
+        info.setActiveParameterSupport(true);
+        SignatureHelpCapabilities capabilities = new SignatureHelpCapabilities();
+        capabilities.setSignatureInformation(info);
+        capabilities.setContextSupport(true);
+        return capabilities;
+    }
+
+    /**
+     * What the client supports in textDocument/codeAction (MYT-442): code-action literals of these
+     * kinds, so the server may answer with CodeAction objects and the editor can ask for one kind
+     * (Organize Imports) through {@code context.only}.
+     */
+    static CodeActionCapabilities codeActionCapabilities() {
+        CodeActionKindCapabilities kinds = new CodeActionKindCapabilities(List.of(
+                CodeActionKind.QuickFix, CodeActionKind.Refactor, CodeActionKind.Source,
+                CodeActionKind.SourceOrganizeImports));
+        return new CodeActionCapabilities(new CodeActionLiteralSupportCapabilities(kinds), false);
+    }
+
+    /**
+     * The context of a signature-help request (MYT-431). {@code triggerChar} is the character whose
+     * typing caused it (TriggerCharacter); otherwise {@code contentChange} says an edit other than a
+     * trigger character caused it (backspace), else it was Invoked. {@code active} is the help the
+     * popup is showing, with the overload the user selected as its active signature: a request made
+     * while it shows is a retrigger and carries it, so the server keeps that overload.
+     */
+    static SignatureHelpContext signatureHelpContext(String triggerChar, boolean contentChange, SignatureHelp active) {
+        SignatureHelpContext context = new SignatureHelpContext();
+        if (triggerChar != null && !triggerChar.isEmpty()) {
+            context.setTriggerKind(SignatureHelpTriggerKind.TriggerCharacter);
+            context.setTriggerCharacter(triggerChar);
+        } else if (contentChange) {
+            context.setTriggerKind(SignatureHelpTriggerKind.ContentChange);
+        } else {
+            context.setTriggerKind(SignatureHelpTriggerKind.Invoked);
+        }
+        context.setIsRetrigger(active != null);
+        context.setActiveSignatureHelp(active);
+        return context;
+    }
+
+    /**
+     * Every location of a definition / implementation reply (MYT-434), whichever shape the server
+     * used: a LocationLink becomes a Location at its target selection range. Never null.
+     */
+    static List<Location> toLocations(Either<List<? extends Location>, List<? extends LocationLink>> either) {
+        if (either == null) return Collections.emptyList();
+        List<Location> out = new ArrayList<>();
+        if (either.isLeft() && either.getLeft() != null) {
+            for (Location loc : either.getLeft()) {
+                if (loc != null) out.add(loc);
+            }
+        } else if (either.isRight() && either.getRight() != null) {
+            for (LocationLink link : either.getRight()) {
+                if (link == null) continue;
+                Range range = link.getTargetSelectionRange() != null
+                        ? link.getTargetSelectionRange() : link.getTargetRange();
+                out.add(new Location(link.getTargetUri(), range));
+            }
+        }
+        return out;
     }
 
     /**
@@ -684,25 +759,24 @@ public class LspBridge {
 
     /* ============================== definition ============================== */
 
-    public CompletableFuture<Location> definition(Path path, int line, int col) {
+    /** Every definition location at a SOURCE position (MYT-434: the caller picks when there are several). */
+    public CompletableFuture<List<Location>> definitions(Path path, int line, int col) {
         DefinitionParams params = new DefinitionParams(
                 new TextDocumentIdentifier(path.toUri().toString()),
                 new Position(line, col));
-        return call(s -> s.getTextDocumentService().definition(params), either -> {
-            if (either == null) return null;
-            if (either.isLeft()) {
-                List<? extends Location> locs = either.getLeft();
-                return locs != null && !locs.isEmpty() ? locs.getFirst() : null;
-            }
-            if (either.isRight()) {
-                List<? extends LocationLink> links = either.getRight();
-                if (links != null && !links.isEmpty()) {
-                    LocationLink link = links.getFirst();
-                    return new Location(link.getTargetUri(), link.getTargetSelectionRange());
-                }
-            }
-            return null;
-        }, null);
+        return call(s -> s.getTextDocumentService().definition(params), LspBridge::toLocations,
+                Collections.emptyList());
+    }
+
+    /* ============================== implementation ============================== */
+
+    /** textDocument/implementation at a SOURCE position (MYT-434); an empty list when there are none. */
+    public CompletableFuture<List<Location>> implementation(Path path, int line, int col) {
+        ImplementationParams params = new ImplementationParams(
+                new TextDocumentIdentifier(path.toUri().toString()),
+                new Position(line, col));
+        return call(s -> s.getTextDocumentService().implementation(params), LspBridge::toLocations,
+                Collections.emptyList());
     }
 
     /* ============================== code lens ============================== */
@@ -792,6 +866,34 @@ public class LspBridge {
                 Collections.emptyList());
     }
 
+    /* ============================== type hierarchy ============================== */
+
+    /** textDocument/prepareTypeHierarchy (MYT-435): the class or interface at a SOURCE position. */
+    public CompletableFuture<List<TypeHierarchyItem>> prepareTypeHierarchy(Path path, int line, int col) {
+        TypeHierarchyPrepareParams params = new TypeHierarchyPrepareParams(
+                new TextDocumentIdentifier(path.toUri().toString()),
+                new Position(line, col));
+        return call(s -> s.getTextDocumentService().prepareTypeHierarchy(params),
+                list -> list == null ? Collections.emptyList() : list,
+                Collections.emptyList());
+    }
+
+    /** typeHierarchy/supertypes of an item the server returned (its {@code data} is sent back as is). */
+    public CompletableFuture<List<TypeHierarchyItem>> typeHierarchySupertypes(TypeHierarchyItem item) {
+        TypeHierarchySupertypesParams params = new TypeHierarchySupertypesParams(item);
+        return call(s -> s.getTextDocumentService().typeHierarchySupertypes(params),
+                list -> list == null ? Collections.emptyList() : list,
+                Collections.emptyList());
+    }
+
+    /** typeHierarchy/subtypes of an item the server returned (its {@code data} is sent back as is). */
+    public CompletableFuture<List<TypeHierarchyItem>> typeHierarchySubtypes(TypeHierarchyItem item) {
+        TypeHierarchySubtypesParams params = new TypeHierarchySubtypesParams(item);
+        return call(s -> s.getTextDocumentService().typeHierarchySubtypes(params),
+                list -> list == null ? Collections.emptyList() : list,
+                Collections.emptyList());
+    }
+
     /* ============================== code actions ============================== */
 
     public CompletableFuture<List<Either<org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction>>>
@@ -807,21 +909,68 @@ public class LspBridge {
                 Collections.emptyList());
     }
 
+    /**
+     * The Organize Imports edits for one document (MYT-442): a codeAction request whose
+     * {@code context.only} asks for {@code source.organizeImports} alone. The text edits of the first
+     * CodeAction of that kind (they only ever touch this document); empty when the server offers none.
+     */
+    public CompletableFuture<List<TextEdit>> organizeImports(Path path) {
+        org.eclipse.lsp4j.CodeActionParams params = new org.eclipse.lsp4j.CodeActionParams();
+        params.setTextDocument(new TextDocumentIdentifier(path.toUri().toString()));
+        params.setRange(new Range(new Position(0, 0), new Position(0, 0)));
+        org.eclipse.lsp4j.CodeActionContext cctx = new org.eclipse.lsp4j.CodeActionContext();
+        cctx.setDiagnostics(Collections.emptyList());
+        cctx.setOnly(List.of(CodeActionKind.SourceOrganizeImports));
+        params.setContext(cctx);
+        return call(s -> s.getTextDocumentService().codeAction(params), LspBridge::organizeImportsEdits,
+                Collections.emptyList());
+    }
+
+    /**
+     * The text edits of the first {@code source.organizeImports} CodeAction in a codeAction reply,
+     * from either {@code changes} or {@code documentChanges}. Never null.
+     */
+    static List<TextEdit> organizeImportsEdits(List<Either<org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction>> actions) {
+        if (actions == null) return Collections.emptyList();
+        for (Either<org.eclipse.lsp4j.Command, org.eclipse.lsp4j.CodeAction> either : actions) {
+            if (either == null || !either.isRight() || either.getRight() == null) continue;
+            org.eclipse.lsp4j.CodeAction action = either.getRight();
+            if (!CodeActionKind.SourceOrganizeImports.equals(action.getKind())) continue;
+            return textEdits(action.getEdit());
+        }
+        return Collections.emptyList();
+    }
+
+    private static List<TextEdit> textEdits(WorkspaceEdit edit) {
+        List<TextEdit> out = new ArrayList<>();
+        if (edit == null) return out;
+        if (edit.getDocumentChanges() != null && !edit.getDocumentChanges().isEmpty()) {
+            for (Either<TextDocumentEdit, ResourceOperation> change : edit.getDocumentChanges()) {
+                if (change != null && change.isLeft() && change.getLeft().getEdits() != null) {
+                    out.addAll(change.getLeft().getEdits());
+                }
+            }
+        } else if (edit.getChanges() != null) {
+            for (List<TextEdit> edits : edit.getChanges().values()) {
+                if (edits != null) out.addAll(edits);
+            }
+        }
+        return out;
+    }
+
     /* ============================== signature help ============================== */
 
-    public CompletableFuture<SignatureHelp> signatureHelp(Path path, int line, int col, String triggerChar) {
+    /**
+     * textDocument/signatureHelp at a SOURCE position, with the context built by
+     * {@link #signatureHelpContext}: {@code active} is the help on screen (null when none), which makes
+     * the request a retrigger (MYT-431).
+     */
+    public CompletableFuture<SignatureHelp> signatureHelp(Path path, int line, int col, String triggerChar,
+                                                         boolean contentChange, SignatureHelp active) {
         SignatureHelpParams params = new SignatureHelpParams(
                 new TextDocumentIdentifier(path.toUri().toString()),
                 new Position(line, col));
-        SignatureHelpContext shCtx = new SignatureHelpContext();
-        if (triggerChar != null && !triggerChar.isEmpty()) {
-            shCtx.setTriggerKind(SignatureHelpTriggerKind.TriggerCharacter);
-            shCtx.setTriggerCharacter(triggerChar);
-        } else {
-            shCtx.setTriggerKind(SignatureHelpTriggerKind.Invoked);
-        }
-        shCtx.setIsRetrigger(false);
-        params.setContext(shCtx);
+        params.setContext(signatureHelpContext(triggerChar, contentChange, active));
         return call(s -> s.getTextDocumentService().signatureHelp(params), help -> help, null);
     }
 

@@ -119,10 +119,11 @@ public class EditorTab extends Tab {
         compositor = new StyleCompositor(codeArea, path);
         diagnostics = new DiagnosticsController(codeArea, compositor, this::refreshGutter);
         semanticTokens = new SemanticTokensController(codeArea, path, ctx, compositor, lspManaged);
+        signatureHelp = new SignatureHelpController(codeArea, path, ctx, lspManaged, this::flushPendingDidChange);
         completion = new CompletionController(codeArea, path, ctx, compositor, semanticTokens, lspManaged,
                 this::flushPendingDidChange, this::isInternalEditActive,
-                new ContextMenuCompletionView(codeArea, codeArea::getCaretBounds));
-        signatureHelp = new SignatureHelpController(codeArea, path, ctx, lspManaged, this::flushPendingDidChange);
+                new ContextMenuCompletionView(codeArea, codeArea::getCaretBounds),
+                signatureHelp::requestSignatureHelpAtCaret);
         hover = new HoverController(codeArea, path, ctx, lspManaged, compositor);
         codeLens = new CodeLensController(codeArea, path, ctx, lspManaged, this::refreshGutter,
                 this::flushPendingDidChange);
@@ -605,6 +606,10 @@ public class EditorTab extends Tab {
     public void renameAtCaret() { commands.renameAtCaret(); }
     public void showCallHierarchyAtCaret() { commands.showCallHierarchyAtCaret(); }
     public void showQuickFixAtCaret() { commands.showQuickFixAtCaret(); }
+    public void findReferencesAtCaret() { commands.findReferencesAtCaret(); }
+    public void goToImplementationAtCaret() { commands.goToImplementationAtCaret(); }
+    public void showTypeHierarchyAtCaret() { commands.showTypeHierarchyAtCaret(); }
+    public void organizeImports() { commands.organizeImports(); }
 
     /** Move the caret to a 0-based LSP position and ensure visible, opening any fold that hides it. */
     public void revealPosition(int line, int character) {
@@ -670,6 +675,14 @@ public class EditorTab extends Tab {
                 return;
             }
         }
+        // MYT-431: plain Up / Down cycle the overloads while signature help shows several and the
+        // completion menu is closed; otherwise they move the caret as usual.
+        if ((e.getCode() == KeyCode.UP || e.getCode() == KeyCode.DOWN) && !e.isShiftDown()
+                && !e.isControlDown() && !e.isAltDown() && !e.isMetaDown() && !completion.isMenuShowing()
+                && signatureHelp.cycleOverload(e.getCode() == KeyCode.UP ? -1 : 1)) {
+            e.consume();
+            return;
+        }
         if (e.getCode() == KeyCode.SPACE && e.isControlDown() && e.isShiftDown()) {
             signatureHelp.requestSignatureHelpAtCaret();
             e.consume();
@@ -680,8 +693,12 @@ public class EditorTab extends Tab {
             e.consume();
             return;
         }
-        if (e.getCode() == KeyCode.F12) {
-            commands.goToDefinitionAtCaret();
+        // MYT-446: each F12 / Ctrl+H binding needs its exact modifiers (Shift+F12 used to run Go to
+        // Definition). Consumed here, so the Code menu accelerator for the same key doesn't fire too.
+        NavigationKeys.Action nav = NavigationKeys.classify(e.getCode(), e.isShiftDown(), e.isControlDown(),
+                e.isAltDown(), e.isMetaDown());
+        if (nav != NavigationKeys.Action.NONE) {
+            runNavigation(nav);
             e.consume();
             return;
         }
@@ -695,9 +712,24 @@ public class EditorTab extends Tab {
             e.consume();
             return;
         }
+        if (e.getCode() == KeyCode.O && e.isShiftDown() && e.isAltDown() && !e.isControlDown()) {
+            commands.organizeImports();
+            e.consume();
+            return;
+        }
         if (e.getCode() == KeyCode.H && e.isControlDown() && e.isAltDown()) {
             commands.showCallHierarchyAtCaret();
             e.consume();
+        }
+    }
+
+    private void runNavigation(NavigationKeys.Action action) {
+        switch (action) {
+            case DEFINITION -> commands.goToDefinitionAtCaret();
+            case REFERENCES -> commands.findReferencesAtCaret();
+            case IMPLEMENTATION -> commands.goToImplementationAtCaret();
+            case TYPE_HIERARCHY -> commands.showTypeHierarchyAtCaret();
+            case NONE -> { }
         }
     }
 

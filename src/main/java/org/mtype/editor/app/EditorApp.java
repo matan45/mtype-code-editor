@@ -108,6 +108,7 @@ public class EditorApp extends Application {
         ctx.setDebuggerPanel();
 
         output.attachCallHierarchy(ctx);
+        output.attachTypeHierarchy(ctx);
         output.attachReferences(ctx);
         output.attachProblems(ctx);
         output.attachTerminal(ctx);
@@ -256,9 +257,26 @@ public class EditorApp extends Application {
                 KeyCombination.SHIFT_DOWN, KeyCombination.ALT_DOWN));
         format.setOnAction(_ -> ctx.getTabPane().formatActive());
 
+        MenuItem organizeImports = new MenuItem("Organize Imports");
+        organizeImports.setAccelerator(new KeyCodeCombination(KeyCode.O,
+                KeyCombination.SHIFT_DOWN, KeyCombination.ALT_DOWN));
+        organizeImports.setOnAction(_ -> ctx.getTabPane().organizeImportsActive());
+
         MenuItem goToDef = new MenuItem("Go to Definition");
         goToDef.setAccelerator(new KeyCodeCombination(KeyCode.F12));
         goToDef.setOnAction(_ -> ctx.getTabPane().goToDefinitionActive());
+
+        MenuItem goToImpl = new MenuItem("Go to Implementation");
+        goToImpl.setAccelerator(new KeyCodeCombination(KeyCode.F12, KeyCombination.CONTROL_DOWN));
+        goToImpl.setOnAction(_ -> ctx.getTabPane().goToImplementationActive());
+
+        MenuItem findRefs = new MenuItem("Find All References");
+        findRefs.setAccelerator(new KeyCodeCombination(KeyCode.F12, KeyCombination.SHIFT_DOWN));
+        findRefs.setOnAction(_ -> ctx.getTabPane().findReferencesActive());
+
+        MenuItem typeHierarchy = new MenuItem("Show Type Hierarchy");
+        typeHierarchy.setAccelerator(new KeyCodeCombination(KeyCode.H, KeyCombination.CONTROL_DOWN));
+        typeHierarchy.setOnAction(_ -> ctx.getTabPane().typeHierarchyActive());
 
         MenuItem rename = new MenuItem("Rename Symbol");
         rename.setAccelerator(new KeyCodeCombination(KeyCode.F2));
@@ -283,7 +301,8 @@ public class EditorApp extends Application {
                 KeyCombination.SHORTCUT_DOWN));
         gotoSymbol.setOnAction(_ -> WorkspaceSymbolPicker.open(ctx, stage));
 
-        code.getItems().addAll(format, goToDef, rename, callHierarchy, quickFix,
+        code.getItems().addAll(format, organizeImports, new SeparatorMenuItem(),
+                goToDef, goToImpl, findRefs, rename, callHierarchy, typeHierarchy, quickFix,
                 new SeparatorMenuItem(), gotoSymbol, findInFiles);
 
         Menu build = new Menu("Build");
