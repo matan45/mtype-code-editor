@@ -117,6 +117,26 @@ public class EditorTabPane extends TabPane {
         if (t != null) t.showQuickFixAtCaret();
     }
 
+    public void findReferencesActive() {
+        EditorTab t = activeTab();
+        if (t != null) t.findReferencesAtCaret();
+    }
+
+    public void goToImplementationActive() {
+        EditorTab t = activeTab();
+        if (t != null) t.goToImplementationAtCaret();
+    }
+
+    public void typeHierarchyActive() {
+        EditorTab t = activeTab();
+        if (t != null) t.showTypeHierarchyAtCaret();
+    }
+
+    public void organizeImportsActive() {
+        EditorTab t = activeTab();
+        if (t != null) t.organizeImports();
+    }
+
     public EditorTab activeTab() {
         Tab t = getSelectionModel().getSelectedItem();
         return (t instanceof EditorTab et) ? et : null;

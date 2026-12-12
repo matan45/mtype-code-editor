@@ -23,6 +23,13 @@ final class FakeLanguageServer implements LanguageServer {
     /** When set, the next completion requests throw it instead of returning a future. */
     volatile RuntimeException completionThrows;
 
+    /** The params of every other request, in order, and what the fake answers (MYT-431/434/435/442). */
+    final List<Object> requestParams = Collections.synchronizedList(new ArrayList<>());
+    volatile Either<List<? extends Location>, List<? extends LocationLink>> locationsReply = Either.forLeft(List.of());
+    volatile List<TypeHierarchyItem> typeHierarchyReply = List.of();
+    volatile List<Either<Command, CodeAction>> codeActionReply = List.of();
+    volatile SignatureHelp signatureHelpReply;
+
     private final TextDocumentService text = new TextDocumentService() {
         @Override public void didOpen(DidOpenTextDocumentParams params) {
             log.add("didOpen:" + params.getTextDocument().getVersion());
@@ -49,6 +56,57 @@ final class FakeLanguageServer implements LanguageServer {
             CompletableFuture<Either<List<CompletionItem>, CompletionList>> response = new CompletableFuture<>();
             completions.add(response);
             return response;
+        }
+
+        @Override
+        public CompletableFuture<Either<List<? extends Location>, List<? extends LocationLink>>> definition(
+                DefinitionParams params) {
+            log.add("definition");
+            requestParams.add(params);
+            return CompletableFuture.completedFuture(locationsReply);
+        }
+
+        @Override
+        public CompletableFuture<Either<List<? extends Location>, List<? extends LocationLink>>> implementation(
+                ImplementationParams params) {
+            log.add("implementation");
+            requestParams.add(params);
+            return CompletableFuture.completedFuture(locationsReply);
+        }
+
+        @Override
+        public CompletableFuture<List<TypeHierarchyItem>> prepareTypeHierarchy(TypeHierarchyPrepareParams params) {
+            log.add("prepareTypeHierarchy");
+            requestParams.add(params);
+            return CompletableFuture.completedFuture(typeHierarchyReply);
+        }
+
+        @Override
+        public CompletableFuture<List<TypeHierarchyItem>> typeHierarchySupertypes(TypeHierarchySupertypesParams params) {
+            log.add("typeHierarchySupertypes");
+            requestParams.add(params);
+            return CompletableFuture.completedFuture(typeHierarchyReply);
+        }
+
+        @Override
+        public CompletableFuture<List<TypeHierarchyItem>> typeHierarchySubtypes(TypeHierarchySubtypesParams params) {
+            log.add("typeHierarchySubtypes");
+            requestParams.add(params);
+            return CompletableFuture.completedFuture(typeHierarchyReply);
+        }
+
+        @Override
+        public CompletableFuture<List<Either<Command, CodeAction>>> codeAction(CodeActionParams params) {
+            log.add("codeAction");
+            requestParams.add(params);
+            return CompletableFuture.completedFuture(codeActionReply);
+        }
+
+        @Override
+        public CompletableFuture<SignatureHelp> signatureHelp(SignatureHelpParams params) {
+            log.add("signatureHelp");
+            requestParams.add(params);
+            return CompletableFuture.completedFuture(signatureHelpReply);
         }
     };
 

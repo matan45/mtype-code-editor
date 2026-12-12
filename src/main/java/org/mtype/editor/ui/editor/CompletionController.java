@@ -52,6 +52,8 @@ final class CompletionController {
     /** True while the tab applies an internal edit (inlay hints, external reload): not the user typing. */
     private final BooleanSupplier internalEdit;
     private final CompletionView view;
+    /** Runs after a call completion is accepted, to open signature help (MYT-431, {@link CompletionAcceptPolicy}). */
+    private final Runnable onCallableAccepted;
     private final LatestRequest<List<CompletionItem>> inFlight = new LatestRequest<>();
     private final SnippetStack snippets = new SnippetStack();
     private final Subscription textChanges;
@@ -84,7 +86,8 @@ final class CompletionController {
 
     CompletionController(MTypeCodeArea codeArea, Path path, AppContext ctx,
                          StyleCompositor compositor, SemanticTokensController semanticTokens, boolean lspManaged,
-                         Runnable flushDidChange, BooleanSupplier internalEdit, CompletionView view) {
+                         Runnable flushDidChange, BooleanSupplier internalEdit, CompletionView view,
+                         Runnable onCallableAccepted) {
         this.codeArea = codeArea;
         this.path = path;
         this.ctx = ctx;
@@ -94,6 +97,7 @@ final class CompletionController {
         this.flushDidChange = flushDidChange;
         this.internalEdit = internalEdit;
         this.view = view;
+        this.onCallableAccepted = onCallableAccepted;
         view.setListener(new CompletionView.Listener() {
             @Override
             public void onAccept(CompletionItem item) {
@@ -386,6 +390,8 @@ final class CompletionController {
             compositor.applyHighlightingNow();
             semanticTokens.schedule();
         }
+        // The caret now sits inside the call's argument list (the snippet's first tab stop).
+        if (CompletionAcceptPolicy.opensSignatureHelp(item)) onCallableAccepted.run();
         return true;
     }
 

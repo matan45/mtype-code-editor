@@ -10,6 +10,7 @@ import javafx.scene.control.TextArea;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import org.eclipse.lsp4j.CallHierarchyItem;
+import org.eclipse.lsp4j.TypeHierarchyItem;
 import org.fxmisc.flowless.VirtualizedScrollPane;
 import org.fxmisc.richtext.InlineCssTextArea;
 import org.mtype.editor.app.AppContext;
@@ -32,10 +33,12 @@ public class OutputPane extends TabPane {
     private final Tab debugConsoleTab;
     private final Tab terminalTab;
     private final Tab callHierarchyTab;
+    private final Tab typeHierarchyTab;
     private final Tab referencesTab;
     private final Tab problemsTab;
     private final Tab outlineTab;
     private CallHierarchyPane callHierarchyPane;
+    private TypeHierarchyPane typeHierarchyPane;
     private ReferencesPane referencesPane;
     private TerminalPane terminalPane;
     private OutlinePanel outlinePanel;
@@ -130,6 +133,8 @@ public class OutputPane extends TabPane {
         terminalTab.setClosable(false);
         callHierarchyTab = new Tab("Call Hierarchy");
         callHierarchyTab.setClosable(false);
+        typeHierarchyTab = new Tab("Type Hierarchy");
+        typeHierarchyTab.setClosable(false);
         referencesTab = new Tab("References");
         referencesTab.setClosable(false);
         problemsTab = new Tab("Problems");
@@ -137,13 +142,13 @@ public class OutputPane extends TabPane {
         outlineTab = new Tab("Outline");
         outlineTab.setClosable(false);
 
-        getTabs().addAll(problemsTab, outlineTab, runTab, terminalTab, debugConsoleTab, compileTab, packagesTab, lspTab, gitTab, callHierarchyTab, referencesTab);
+        getTabs().addAll(canonicalOrder());
         getStyleClass().add("mt-output-pane");
         setTabClosingPolicy(TabClosingPolicy.UNAVAILABLE);
     }
 
     private List<Tab> canonicalOrder() {
-        return List.of(problemsTab, outlineTab, runTab, terminalTab, debugConsoleTab, compileTab, packagesTab, lspTab, gitTab, callHierarchyTab, referencesTab);
+        return List.of(problemsTab, outlineTab, runTab, terminalTab, debugConsoleTab, compileTab, packagesTab, lspTab, gitTab, callHierarchyTab, typeHierarchyTab, referencesTab);
     }
 
     private Tab tabByName(String name) {
@@ -154,7 +159,7 @@ public class OutputPane extends TabPane {
     }
 
     public List<String> tabNames() {
-        return List.of("Problems", "Outline", "Run", "Terminal", "Debug Console", "Compile", "Packages", "LSP Log", "Git", "Call Hierarchy", "References");
+        return List.of("Problems", "Outline", "Run", "Terminal", "Debug Console", "Compile", "Packages", "LSP Log", "Git", "Call Hierarchy", "Type Hierarchy", "References");
     }
 
     public boolean isTabVisible(String name) {
@@ -183,6 +188,11 @@ public class OutputPane extends TabPane {
     public void attachCallHierarchy(AppContext ctx) {
         callHierarchyPane = new CallHierarchyPane(ctx);
         callHierarchyTab.setContent(callHierarchyPane);
+    }
+
+    public void attachTypeHierarchy(AppContext ctx) {
+        typeHierarchyPane = new TypeHierarchyPane(ctx);
+        typeHierarchyTab.setContent(typeHierarchyPane);
     }
 
     public void attachReferences(AppContext ctx) {
@@ -221,6 +231,14 @@ public class OutputPane extends TabPane {
         Platform.runLater(() -> {
             getSelectionModel().select(callHierarchyTab);
             callHierarchyPane.show(item);
+        });
+    }
+
+    public void showTypeHierarchy(TypeHierarchyItem item) {
+        if (typeHierarchyPane == null) return;
+        Platform.runLater(() -> {
+            getSelectionModel().select(typeHierarchyTab);
+            typeHierarchyPane.show(item);
         });
     }
 
